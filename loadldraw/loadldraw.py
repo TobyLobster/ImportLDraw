@@ -135,6 +135,22 @@ def useDenoising(scene, useDenoising):
         getLayers(scene)[0].cycles.use_denoising = useDenoising
 
 # **************************************************************************************
+def useEeveeRefraction(scene):
+    """
+    EEVEE only shows what is behind a transparent part (one with transmission) when the scene uses ray traced
+    (or, before Blender 4.2, screen space) refraction, which is off by default. Without it, transparent parts
+    look dark and opaque in EEVEE. Cycles ignores these settings. See also BlenderMaterials.useEeveeRefraction().
+    """
+    eevee = scene.eevee
+    if hasattr(eevee, "use_raytracing"):
+        # Blender 4.2 and above
+        eevee.use_raytracing = True
+    elif hasattr(eevee, "use_ssr"):
+        # Blender 4.0 and 4.1
+        eevee.use_ssr = True
+        eevee.use_ssr_refraction = True
+
+# **************************************************************************************
 def getLayerNames(scene):
     return list(map((lambda x: x.name), getLayers(scene)))
 
@@ -3141,6 +3157,8 @@ class BlenderMaterials:
             BlenderMaterials.__linkUnconnectedNormals(nodes, links)
 
             material["Lego.isTransparent"] = isTransparent
+            if isTransparent and not Options.instructionsLook:
+                BlenderMaterials.__useEeveeRefraction(material)
             return material
 
         BlenderMaterials.__createCyclesBasic(nodes, links, (1.0, 1.0, 0.0, 1.0), 1.0, "")
@@ -3420,6 +3438,23 @@ class BlenderMaterials:
             printWarningOnce("Could not find texture image '{0}'".format(texmap.imageName))
         BlenderMaterials.__imageCache[key] = image
         return image
+
+    def __useEeveeRefraction(material):
+        """
+        Lets EEVEE show what is behind a transparent part, by refraction (the scene must turn it on too, see
+        useEeveeRefraction()). Cycles ignores these settings.
+        """
+        if hasattr(material, "use_raytrace_refraction"):
+            # Blender 4.2 and above
+            material.surface_render_method = 'DITHERED'
+            material.use_raytrace_refraction = True
+            # Lego parts are hollow with thin walls, so each surface is refracted as a thin slab. (The default
+            # treats the part as a solid ball of glass, which shifts what is seen through it far too much.)
+            material.thickness_mode = 'SLAB'
+        elif hasattr(material, "use_screen_refraction"):
+            # Blender 4.0 and 4.1
+            material.blend_method = 'HASHED'
+            material.use_screen_refraction = True
 
     def __linkUnconnectedNormals(nodes, links):
         """
@@ -6911,6 +6946,9 @@ def setupRealisticLook():
 
     if Options.setRenderSettings:
         useDenoising(scene, True)
+
+        # So transparent parts are transparent in EEVEE too
+        useEeveeRefraction(scene)
 
         if (scene.cycles.samples < 400):
             scene.cycles.samples = 400
